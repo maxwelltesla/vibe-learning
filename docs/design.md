@@ -18,7 +18,7 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 **删项目**：鼠标移到卡片上，右下角出一个灰字「删除」；点一下变成红字「确定删除」，再点才删，点到别处或过 5 秒恢复。删掉的项目挪进数据目录的 `_deleted/`，不是真删；正在给它开题、回答的 AI 一起停掉。
 
-**怎么打开**：就在浏览器里用网页，不做成有自己窗口的应用（网页更轻）。Mac 上有一个「Vibe Learning」图标（`mac/make-app.mjs` 做的），点它等于运行 `node serve.mjs`，不用开终端。应用的名字以后不改：改名会让用户桌面上、程序坞里的快捷方式失效。
+**怎么打开**：就在浏览器里用网页，不做成有自己窗口的应用（网页更轻）。Mac 上有一个「Vibe Learning」图标（`mac/make-app.mjs` 做的），Windows 上有桌面和开始菜单的快捷方式（`win/make-app.mjs` 做的 VBS 启动器），点它等于运行 `node serve.mjs`，不用开终端。应用的名字以后不改：改名会让用户桌面上、程序坞里的快捷方式失效。
 
 ## 学习页
 
@@ -91,3 +91,15 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 ## 课程（公开版不带工具）
 
 页面还认「课程项目」：一集视频课一个项目，开头那一页放这一集的笔记，笔记里的时间能点，视频浮在右下角。做课程项目的工具不在公开版里，`schema.md` 里的 `course`、`lesson` 字段是给它用的。
+
+## Windows 版
+
+原版只支持 Mac。Windows 改动尽量只碰「操作系统相关」的层，页面（`template.html`、`home.html`）、回答格式和数据结构都不动：
+
+- **安装**：`install.ps1`（双击用 `install.cmd`）对应 `install.sh`。下载用 `curl.exe` + `git`，没有 git 就下 zip 用 `Expand-Archive` 解；Node 下的是 `win-x64` / `win-arm64` 的 zip，校验 SHA256，解到 `%USERPROFILE%\.vibe-learning\_node\`，只用 `node.exe`，不动系统。
+- **图标和快捷方式**：Mac 的 `.app` 换成 `%LOCALAPPDATA%\Programs\Vibe Learning\` 里的 `Vibe Learning.vbs` + `icon.ico`。VBS 用屏幕外窗口（`WScript.Shell.Run(..., 0, False)`）起 `node serve.mjs`，所以不弹黑窗口；`setup.mjs` 用 PowerShell 的 `WScript.Shell` 建桌面和开始菜单的 `.lnk`，图标用 `win/icon.ico`（从 `mac/icon.svg` 渲染各尺寸 PNG 装进 ICO）。VBS 存成带 BOM 的 UTF-16LE，中文路径不乱码。
+- **找 `claude`**：npm 装在 Windows 上的 `claude.cmd` 只是壳，Node 又禁止不带 shell 直接起 `.cmd`。`platform.mjs` 先找包里的 `node_modules\@anthropic-ai\claude-code\bin\claude.exe` 直接起；找不到才退回 `cmd.exe /d /s /c`，并把参数里的换行压掉、加引号。`VIBE_LEARNING_CLAUDE` 可以手动指定路径。
+- **开浏览器、关服务**：用 `cmd /c start "" <url>` 开默认浏览器；停服务用 `taskkill /PID <pid> /T /F` 连子进程一起关；后台服务用 `detached + windowsHide` 起，不弹窗。
+- **路径**：数据目录仍是 `~/.vibe-learning`；`sources` 里的 `~` 同时认 `/` 和 `\`；工具状态里的文件名按 `/` 和 `\` 切。
+- **测试**：`check.mjs`、`e2e.mjs` 通过 `findChrome()` 找 Chrome 或 Edge（也可以用 `CHROME` 指定），`file://` 地址用 `pathToFileURL`。无头 Chrome 检查在 Windows 上用的是 Edge。
+- **SKILL.md**：「我想学 X」不再手拼 curl 和 JSON，而是调用 `win/learn.mjs <原话>`，避开 PowerShell 5.1 的 `curl` 别名和引号转义坑。
