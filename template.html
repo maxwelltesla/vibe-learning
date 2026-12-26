@@ -557,6 +557,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     <button type="button" class="btn" id="btn-video" hidden>视频</button>
     <button type="button" class="btn" id="btn-retells" data-go="~r" hidden>复述</button>
     <button type="button" class="btn" id="btn-map" title="所有页和问题画成一张地图">地图</button>
+    <button type="button" class="btn" id="btn-settings" title="设置 AI 和语音输入">设置</button>
   </header>
 
   <section class="view" aria-label="问答">
@@ -592,6 +593,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 __VOICE_JS__
 </script>
 <script>
+__SETTINGS_JS__
+</script>
+<script>
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -617,11 +621,11 @@ __VOICE_JS__
     no_cli: '这台电脑上找不到 claude 命令。装好 Claude Code 后重新打开学习页；或者看 README 把 AI 换成 DeepSeek 等接口。',
     service_down: '连不上本机服务，它可能关了。点一下 Vibe Learning 图标，或者在 Claude Code 里打 /vibe-learning，再回来问。',
     rate_limited: 'AI 现在太忙，或者用量到上限了。过一会儿再试。',
-    session_expired: 'AI 的登录或密钥不对。用 Claude Code 的在终端运行 claude 登录一次；用 DeepSeek 等接口的检查 settings.json 里的 apiKey。',
+    session_expired: 'AI 的登录或密钥不对。用 Claude Code 的在终端运行 claude 登录一次；用 DeepSeek 等接口的点右上角「设置」检查 API Key。',
     prompt_too_large: '这次带的材料太长了。换个更具体的问题试试。',
     network: '连不上 AI 服务。检查网络或代理（用 Claude Code 的话看看终端里能不能用），再问一次。',
     upstream_error: '连接中断了。再问一次试试。',
-    config: 'AI 配置有问题。打开数据目录里的 settings.json 看一下（见 README 的「换个 AI」）。',
+    config: 'AI 配置有问题。点右上角「设置」改一下，或者看数据目录里的 settings.json。',
   };
 
   const SVG_NS = 'http://www.w3.org/2000/svg';

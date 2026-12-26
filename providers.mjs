@@ -8,12 +8,38 @@ import path from 'node:path';
 // ---------- 配置 ----------
 const DEFAULT_MODEL = { claude: 'opus', deepseek: 'deepseek-chat', openai: '' };
 const DEFAULT_BASE = { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' };
+// 页面上的「设置」用这些当输入框里的提示，和这里读的默认值保持一致
+export const AI_DEFAULTS = { model: { ...DEFAULT_MODEL }, baseUrl: { ...DEFAULT_BASE }, effort: 'high', maxTokens: 8192 };
 
 export function loadSettings(root, env = process.env) {
   try {
     const v = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8'));
-    return v && typeof v === 'object' ? v : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   } catch { return {}; }
+}
+
+// 哪些设置项正被环境变量盖住（只报变量名，不报值）。页面上的「设置」拿它提示用户
+export function settingOverrides(settings = {}, env = process.env) {
+  const s = settings && typeof settings === 'object' ? settings : {};
+  const set = (v) => (typeof v === 'string' ? v.trim() !== '' : v != null && v !== false && v !== '');
+  const out = [];
+  const known = [
+    ['provider', 'VIBE_LEARNING_PROVIDER'],
+    ['model', 'VIBE_LEARNING_MODEL'],
+    ['baseUrl', 'VIBE_LEARNING_BASE_URL'],
+    ['apiKey', 'VIBE_LEARNING_API_KEY'],
+    ['effort', 'VIBE_LEARNING_EFFORT'],
+    ['maxTokens', 'VIBE_LEARNING_MAX_TOKENS'],
+    ['stt.baseUrl', 'VIBE_LEARNING_STT_BASE_URL'],
+    ['stt.model', 'VIBE_LEARNING_STT_MODEL'],
+    ['stt.apiKey', 'VIBE_LEARNING_STT_API_KEY'],
+    ['stt.language', 'VIBE_LEARNING_STT_LANGUAGE'],
+  ];
+  for (const [field, name] of known) if (set(env[name])) out.push({ field, env: name });
+  const provider = String(env.VIBE_LEARNING_PROVIDER || s.provider || 'claude').trim().toLowerCase();
+  const extra = provider === 'deepseek' ? ['DEEPSEEK_API_KEY'] : provider === 'openai' ? ['OPENAI_API_KEY'] : [];
+  for (const name of extra) if (set(env[name]) && !out.some((x) => x.env === name)) out.push({ field: 'apiKey', env: name });
+  return out;
 }
 
 // 读 settings.json 和环境变量，得到这次用哪个 AI。出错时带 error，页面会提示怎么改
@@ -21,7 +47,7 @@ export function aiConfig(settings = {}, env = process.env) {
   const s = settings && typeof settings === 'object' ? settings : {};
   const provider = String(env.VIBE_LEARNING_PROVIDER || s.provider || 'claude').trim().toLowerCase();
   if (!['claude', 'deepseek', 'openai'].includes(provider)) {
-    return { provider, error: `不认识的 AI 服务「${provider}」。settings.json 里的 provider 可以写 claude、deepseek 或 openai。` };
+    return { provider, error: `不认识的 AI 服务「${provider}」。点右上角「设置」选 claude、deepseek 或 openai。` };
   }
   const model = String(env.VIBE_LEARNING_MODEL || s.model || DEFAULT_MODEL[provider]).trim();
   const effort = String(env.VIBE_LEARNING_EFFORT || s.effort || 'high').trim();
@@ -34,15 +60,15 @@ export function aiConfig(settings = {}, env = process.env) {
     : `OpenAI 兼容接口（${model || '未填模型'}）`;
   const cfg = { provider, model, effort, baseUrl, apiKey, maxTokens, label };
   if (provider === 'claude') return cfg;
-  if (!model) return { ...cfg, error: 'settings.json 里没填 model（比如 deepseek-chat、gpt-4o-mini），填好再问一次。' };
-  if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) return { ...cfg, error: 'settings.json 里的 baseUrl 不对，要写 http:// 或 https:// 开头的地址。' };
+  if (!model) return { ...cfg, error: '没填模型名（比如 deepseek-chat、gpt-4o-mini）。点右上角「设置」填上，再问一次。' };
+  if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) return { ...cfg, error: '接口地址不对，要写 http:// 或 https:// 开头的地址。点右上角「设置」改一下。' };
   if (!apiKey) {
     // 本机跑的模型（Ollama 等）不用 Key；其他接口必须填
     let local = false;
     try { local = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(new URL(baseUrl).hostname); } catch { /* 上面已经查过格式 */ }
     if (!local) {
       const envName = provider === 'deepseek' ? 'DEEPSEEK_API_KEY' : 'OPENAI_API_KEY';
-      return { ...cfg, error: `还没填 API Key。在 settings.json 里写 "apiKey"（或者设环境变量 ${envName}），填好再问一次。` };
+      return { ...cfg, error: `还没填 API Key。点右上角「设置」填上（或者设环境变量 ${envName}），再问一次。` };
     }
   }
   return cfg;

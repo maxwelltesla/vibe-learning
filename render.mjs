@@ -27,13 +27,14 @@ export function renderTopic(dir, opts = {}) {
     .replace('__TOPIC_JSON__', () => embed(topic))
     .replace('__SPEC_JSON__', () => embed(spec))
     .replace('__VOICE_CONFIG__', () => embed(voice))
-    .replace('__VOICE_JS__', () => fs.readFileSync(path.join(HERE, 'voice.js'), 'utf8')) + '\n</html>\n';
+    .replace('__VOICE_JS__', () => fs.readFileSync(path.join(HERE, 'voice.js'), 'utf8'))
+    .replace('__SETTINGS_JS__', () => fs.readFileSync(path.join(HERE, 'settings.js'), 'utf8')) + '\n</html>\n';
 }
 
-// 页面代码最后改动的时间：模板、回答格式、首页或输入框的语音输入改了，开着的页面就刷新
+// 页面代码最后改动的时间：模板、回答格式、首页、语音输入或设置窗口改了，开着的页面就刷新
 export function codeRev() {
   const m = (f) => { try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; } };
-  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'), m('voice.js'));
+  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'), m('voice.js'), m('settings.js'));
 }
 
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候

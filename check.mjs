@@ -5,6 +5,7 @@
 // 展开成整页、左边的目录、打开地图跳回来；点标记再取消、在问题里标记、从地图里的标记节点跳到那处标记；
 // 复述：白框右上角的图标、复述页（看不到原回答、图能收进思维模型、能回到原回答）、复述合集、新开一页复述再返回。
 // 删除备注：卡片上和备注页顶上的「删除」，点两下才删，连同下面挂着的备注一起删。
+// 设置：顶栏有「设置」按钮；点开读出当前配置、环境变量盖住的项有提示；换 AI 服务后要填的项跟着变；没填 Key 有提示、不关窗；保存发出去的内容对、成功后提示已保存；能关掉。
 // 跟着窗口大小变：没有备注的页问答在窗口正中，大窗口里问答区等比放大，目录不超出窗口。
 // 整页会不会被滚动、文字有没有撑出框、图有没有比回答区还宽、每种图有没有画出来、脚本有没有报错。有问题时退出码是 1。
 import fs from 'node:fs';
@@ -88,7 +89,29 @@ window.__VL_DATA = ${JSON.stringify(DATA).replace(/</g, '\\u003c')};
 window.__VL_ERRORS = [];
 window.__VL_COURSE = ${JSON.stringify(!!readJson(path.join(dir, 'topic.json'))?.course)};
 window.__VL_PARTS = ${JSON.stringify([...new Set(qas.filter((q) => q.lesson && typeof q.lesson === 'object').sort((x, y) => String(x.at).localeCompare(String(y.at))).map((q) => q.lesson.part))])};
+window.__VL_SETTINGS_CALLS = [];
 window.addEventListener('error', (e) => window.__VL_ERRORS.push(String(e.message || e)));
+// 设置窗口要跟本机服务要配置、保存；这里是 file:// 打开，没有服务，用一个假的 /api/settings 应答
+(() => {
+  const realFetch = window.fetch ? window.fetch.bind(window) : null;
+  const reply = (status, obj) => Promise.resolve(new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } }));
+  const defaults = { model: { claude: 'opus', deepseek: 'deepseek-chat', openai: '' }, baseUrl: { deepseek: 'https://api.deepseek.com', openai: 'https://api.openai.com/v1' }, effort: 'high', maxTokens: 8192 };
+  window.fetch = function (url, init) {
+    const u = String(url && url.url ? url.url : url || '');
+    if (u.indexOf('/api/settings') >= 0) {
+      const method = (init && init.method) || 'GET';
+      if (method === 'GET') return reply(200, { settings: { provider: 'deepseek', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com', apiKey: 'sk-check', effort: 'high', maxTokens: 4096, readAnywhere: false, stt: null }, defaults, ai: { provider: 'deepseek', model: 'deepseek-chat', label: 'DeepSeek（deepseek-chat）', error: '' }, voice: { server: false }, overrides: [{ field: 'model', env: 'VIBE_LEARNING_MODEL' }] });
+      let b = {};
+      try { b = JSON.parse((init && init.body) || '{}'); } catch { b = {}; }
+      window.__VL_SETTINGS_CALLS.push(b);
+      const base = b.baseUrl || '';
+      const local = base.indexOf('http://127.0.0.1') === 0 || base.indexOf('http://localhost') === 0;
+      if (b.provider === 'openai' && !b.apiKey && !local) return reply(400, { error: 'config', message: '还没填 API Key。' });
+      return reply(200, { ok: true, settings: Object.assign({ provider: 'claude', readAnywhere: false }, b), defaults, ai: { provider: b.provider || 'claude', model: b.model || '', label: 'AI（' + (b.model || '默认') + '）', error: '' }, voice: { server: !!(b.stt && b.stt.baseUrl) }, overrides: [] });
+    }
+    return realFetch ? realFetch(url, init) : Promise.reject(new Error('no fetch'));
+  };
+})();
 </script>`;
 const runner = `<script>
 (() => {
@@ -672,6 +695,66 @@ const runner = `<script>
       else if (!mic.hidden || getComputedStyle(mic).display !== 'none') out.push({ where: '语音输入', kind: '本地文件打开时用不了语音，麦克风按钮却没藏起来', detail: getComputedStyle(mic).display });
       else if (mic.parentElement !== document.querySelector('.ask-row')) out.push({ where: '语音输入', kind: '麦克风按钮不在输入框那一行里', detail: '' });
     },
+    () => {
+      // 设置：顶栏里有「设置」按钮，点开读出现在的配置
+      const b = document.getElementById('btn-settings');
+      if (!b) out.push({ where: '设置', kind: '顶栏里没有「设置」按钮', detail: '' });
+      else if (b.hidden || getComputedStyle(b).display === 'none') out.push({ where: '设置', kind: '「设置」按钮藏起来了', detail: '' });
+      else if (!b.closest('.top')) out.push({ where: '设置', kind: '「设置」按钮不在顶栏里', detail: '' });
+      else b.click();
+    },
+    () => {
+      const m = document.getElementById('vls-modal');
+      const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+      const shown = (id) => { const el = document.getElementById(id); return !!el && !el.hidden && getComputedStyle(el).display !== 'none'; };
+      if (!m || m.hidden) { out.push({ where: '设置', kind: '点「设置」没打开设置窗口', detail: '' }); return; }
+      if (val('vls-provider') !== 'deepseek') out.push({ where: '设置', kind: '设置窗口里没填上现在用的 AI 服务', detail: val('vls-provider') });
+      if (val('vls-model') !== 'deepseek-chat') out.push({ where: '设置', kind: '设置窗口里没填上现在用的模型', detail: val('vls-model') });
+      if (val('vls-key') !== 'sk-check') out.push({ where: '设置', kind: '设置窗口里没填上已经保存的 API Key', detail: '' });
+      const key = document.getElementById('vls-key');
+      if (key && key.type !== 'password') out.push({ where: '设置', kind: 'API Key 没用密码框显示', detail: key.type });
+      const note = document.getElementById('vls-overrides');
+      if (!note || note.hidden || !/VIBE_LEARNING_MODEL/.test(note.textContent)) out.push({ where: '设置', kind: '被环境变量盖住的项没提示出来', detail: note ? note.textContent : '' });
+      if (!shown('vls-base-row') || !shown('vls-key-row') || shown('vls-effort-row')) out.push({ where: '设置', kind: '用 DeepSeek 时该显示接口地址和 Key、不显示思考力度', detail: '' });
+      // 换成别的 OpenAI 兼容接口：不填 Key 就保存，服务应该不答应，原因显示在窗口里
+      const pf = document.getElementById('vls-provider');
+      pf.value = 'openai';
+      pf.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!shown('vls-base-row') || !shown('vls-key-row') || shown('vls-effort-row')) out.push({ where: '设置', kind: '换 AI 服务后要填的项没有跟着变', detail: '' });
+      document.getElementById('vls-model').value = 'gpt-4o-mini';
+      document.getElementById('vls-base').value = 'https://api.openai.com/v1';
+      document.getElementById('vls-key').value = '';
+      document.getElementById('vls-read').checked = true;
+      const stt = document.getElementById('vls-stt-on');
+      stt.checked = true;
+      stt.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!shown('vls-stt-base')) out.push({ where: '设置', kind: '勾了语音转写接口，没出现转写地址和 Key 的输入框', detail: '' });
+      document.getElementById('vls-stt-base').value = 'http://127.0.0.1:9/v1';
+      document.getElementById('vls-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    },
+    () => {
+      const msg = document.getElementById('vls-msg');
+      const m = document.getElementById('vls-modal');
+      if (!m || m.hidden) out.push({ where: '设置', kind: '保存没成功时设置窗口却关了', detail: '' });
+      else if (!msg || msg.hidden || !/API Key/.test(msg.textContent)) out.push({ where: '设置', kind: '没填 API Key 时没显示原因', detail: msg ? msg.textContent : '' });
+      document.getElementById('vls-key').value = 'sk-new';
+      document.getElementById('vls-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    },
+    () => {
+      const calls = window.__VL_SETTINGS_CALLS || [];
+      const b = calls[calls.length - 1] || {};
+      const msg = document.getElementById('vls-msg');
+      if (calls.length !== 2) out.push({ where: '设置', kind: '点保存没把设置发给本机服务', detail: '发了 ' + calls.length + ' 次' });
+      else if (b.provider !== 'openai' || b.model !== 'gpt-4o-mini' || b.apiKey !== 'sk-new' || b.readAnywhere !== true || !b.stt || b.stt.baseUrl !== 'http://127.0.0.1:9/v1') out.push({ where: '设置', kind: '保存时发出去的内容和填的不一样', detail: JSON.stringify(b).slice(0, 160) });
+      if (!msg || msg.hidden || !/已保存/.test(msg.textContent)) out.push({ where: '设置', kind: '保存成功后没显示「已保存」', detail: msg ? msg.textContent : '' });
+      const close = document.getElementById('vls-close');
+      if (close) close.click();
+      else { const c = document.getElementById('vls-cancel'); if (c) c.click(); }
+    },
+    () => {
+      const m = document.getElementById('vls-modal');
+      if (m && !m.hidden) out.push({ where: '设置', kind: '点「关闭」没关掉设置窗口', detail: '' });
+    },
   ];
   let i = 0;
   function next() {
@@ -710,10 +793,10 @@ for (const [label, size] of [['宽屏', '1500,900'], ['中等窗口', '1143,1000
   const issues = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
   const seen = new Set();
   const uniq = issues.filter((x) => { const k = x.where + x.kind + x.detail; if (seen.has(k)) return false; seen.add(k); return true; });
-  if (!uniq.length) { console.log(`${label}（${size.replace(',', '×')}）：没问题。自己画的图和现成格式都画出来了，边讲边画的图话在图里、翻过去变淡；备注对齐、能点开、单击能展开成整页、能标颜色；左边的目录只列页、一页一行、备注页缩进、不贴正文；没有备注的页在窗口正中，大窗口里跟着放大；能标记、能取消标记、问题里也能标记、能加新备注；地图一页一块、能跳，标记在地图里、点了能跳到那处标记，按住右键能拖动地图；「返回」能一步步退回去，往上走不多记步，直接打开的备注页一层层往上，退到头带人出项目；复述图标、复述页、收进思维模型、复述合集、新开复述都对；备注能删，点两下才删，连同下面挂着的一起删。`); continue; }
+  if (!uniq.length) { console.log(`${label}（${size.replace(',', '×')}）：没问题。自己画的图和现成格式都画出来了，边讲边画的图话在图里、翻过去变淡；备注对齐、能点开、单击能展开成整页、能标颜色；左边的目录只列页、一页一行、备注页缩进、不贴正文；没有备注的页在窗口正中，大窗口里跟着放大；能标记、能取消标记、问题里也能标记、能加新备注；地图一页一块、能跳，标记在地图里、点了能跳到那处标记，按住右键能拖动地图；「返回」能一步步退回去，往上走不多记步，直接打开的备注页一层层往上，退到头带人出项目；复述图标、复述页、收进思维模型、复述合集、新开复述都对；备注能删，点两下才删，连同下面挂着的一起删；顶栏「设置」能打开、读出当前配置、提示环境变量盖住的项、换 AI 服务后输入项跟着变、保存内容对、有错误和已保存的提示、能关掉。`); continue; }
   total += uniq.length;
   console.log(`${label}（${size.replace(',', '×')}）：${uniq.length} 处问题`);
   for (const x of uniq) console.log(`- [${x.where}] ${x.kind}${x.detail ? '：' + x.detail : ''}`);
 }
-fs.rmSync(tmp, { recursive: true, force: true });
+if (process.env.VL_KEEP_CHECK) console.log('调试页面：' + file); else fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(total ? 1 : 0);

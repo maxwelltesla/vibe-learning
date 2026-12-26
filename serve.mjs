@@ -19,7 +19,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
 import { IS_WIN, spawnClaude, killTree, openBrowser } from './platform.mjs';
-import { aiConfig, sttConfig, startCompatibleAgent, toolStatus, loadSettings } from './providers.mjs';
+import { aiConfig, sttConfig, settingOverrides, AI_DEFAULTS, startCompatibleAgent, toolStatus, loadSettings } from './providers.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
@@ -149,6 +149,8 @@ async function handle(req, res) {
   }
   if (parts[0] === 'api') {
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
+    if (req.method === 'GET' && parts[1] === 'settings' && parts.length === 2) return json(res, 200, settingsView());
+    if (req.method === 'POST' && parts[1] === 'settings' && parts.length === 2) return saveSettings(req, res);
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'POST' && parts[1] === 'transcribe' && parts.length === 2) return transcribe(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
@@ -234,11 +236,84 @@ const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), pa
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
   const voiceJs = fs.readFileSync(path.join(HERE, 'voice.js'), 'utf8');
+  const settingsJs = fs.readFileSync(path.join(HERE, 'settings.js'), 'utf8');
   const voice = { server: !!sttConfig(settings()), lang: 'zh-CN' };
   return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8')
     .replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }))
     .replace('__VOICE_CONFIG__', () => embed(voice))
-    .replace('__VOICE_JS__', () => voiceJs);
+    .replace('__VOICE_JS__', () => voiceJs)
+    .replace('__SETTINGS_JS__', () => settingsJs);
+}
+
+// ---------- 设置：页面右上角的「设置」改 AI 和语音转写 ----------
+// 读的是同一个 settings.json（现读现用）；保存时只改认识的项，文件里别的键原样留着
+function settingsView() {
+  const raw = settings();
+  const eff = aiConfig(raw, process.env);
+  return {
+    settings: raw,
+    defaults: AI_DEFAULTS,
+    ai: { provider: eff.provider, model: eff.model || '', label: eff.label || '', error: eff.error || '' },
+    voice: { server: !!sttConfig(raw, process.env) },
+    overrides: settingOverrides(raw, process.env),
+  };
+}
+
+async function saveSettings(req, res) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: 'settings', message: '设置的内容不对，没保存。' });
+  const bad = (message) => json(res, 400, { error: 'config', message });
+  const cur = settings();
+  const next = { ...cur };
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const setOrDel = (key, val) => { if (val) next[key] = val; else delete next[key]; };
+  const provider = str(body.provider).toLowerCase() || 'claude';
+  if (!['claude', 'deepseek', 'openai'].includes(provider)) return bad(`不认识的 AI 服务「${provider}」，可以选 claude、deepseek 或 openai。`);
+  next.provider = provider;
+  setOrDel('model', str(body.model));
+  setOrDel('baseUrl', str(body.baseUrl));
+  setOrDel('apiKey', str(body.apiKey));
+  const effort = str(body.effort).toLowerCase();
+  if (effort && !['low', 'medium', 'high'].includes(effort)) return bad('思考力度可以选 low、medium 或 high。');
+  setOrDel('effort', effort);
+  if (body.maxTokens != null && body.maxTokens !== '') {
+    const mt = Number(body.maxTokens);
+    if (!Number.isInteger(mt) || mt < 256 || mt > 65536) return bad('「一次最多写多少字」要填 256 到 65536 之间的整数，或者留空用默认的 8192。');
+    next.maxTokens = mt;
+  } else delete next.maxTokens;
+  if (body.readAnywhere === true) next.readAnywhere = true; else delete next.readAnywhere;
+  if (body.stt && typeof body.stt === 'object' && !Array.isArray(body.stt)) {
+    const old = cur.stt && typeof cur.stt === 'object' && !Array.isArray(cur.stt) ? cur.stt : {};
+    const stt = { ...old };
+    const sb = str(body.stt.baseUrl);
+    if (!sb) return bad('用了语音转写接口，就要填转写接口地址（http:// 或 https:// 开头）。');
+    let okUrl = false;
+    try { okUrl = /^https?:$/.test(new URL(sb).protocol); } catch { /* 下面报错 */ }
+    if (!okUrl) return bad('转写接口地址不对，要写 http:// 或 https:// 开头的地址。');
+    stt.baseUrl = sb;
+    for (const [k, v] of [['apiKey', str(body.stt.apiKey)], ['model', str(body.stt.model)], ['language', str(body.stt.language)]]) {
+      if (v) stt[k] = v; else delete stt[k];
+    }
+    next.stt = stt;
+  } else delete next.stt;
+  const cfg = aiConfig(next, process.env);
+  if (cfg.error) return bad(cfg.error);
+  if (next.stt && !sttConfig(next, process.env)) return bad('语音转写接口还没填 API Key（本机地址可以不填）。');
+  try {
+    writeJson(path.join(ROOT, 'settings.json'), next);
+  } catch (e) {
+    console.error(new Date().toISOString(), '保存设置：', e);
+    return json(res, 500, { error: 'server', message: '设置没写进硬盘，再试一次。' });
+  }
+  return json(res, 200, {
+    ok: true,
+    settings: next,
+    defaults: AI_DEFAULTS,
+    ai: { provider: cfg.provider, model: cfg.model || '', label: cfg.label || '', error: '' },
+    voice: { server: !!sttConfig(next, process.env) },
+    overrides: settingOverrides(next, process.env),
+  });
 }
 
 // ---------- 开新项目 ----------

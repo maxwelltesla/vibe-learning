@@ -1,15 +1,21 @@
 // 输入框的语音输入（首页和学习页共用）。这个文件会原样嵌进两个页面里，改了它页面会自动刷新。
 // 优先用 settings.json 里配置的 stt 接口（在浏览器里录音，发给本机服务转写）；
 // 没配置就用浏览器自带的语音识别（Chrome / Edge 支持）。两个都没有时，麦克风按钮藏起来。
+// 页面上「设置」保存了以后会调 VLVoice.configure({ server })，不用刷新页面就换成新的方式。
 (function () {
   'use strict';
   if (window.VLVoice) return;
   var cfg = window.__VL_VOICE__ || {};
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var lang = cfg.lang || document.documentElement.lang || 'zh-CN';
   var onHttp = location.protocol === 'http:' || location.protocol === 'https:';
-  var canServer = !!(cfg.server && onHttp && window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  var canSpeech = !!SR && onHttp;
+  var lang = 'zh-CN', canServer = false, canSpeech = false;
+  function compute() {
+    lang = cfg.lang || document.documentElement.lang || 'zh-CN';
+    canServer = !!(cfg.server && onHttp && window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    canSpeech = !!SR && onHttp;
+  }
+  compute();
+  var instances = [];
   var MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
   var styled = false;
 
@@ -33,16 +39,7 @@
   function attach(input, button, opts) {
     opts = opts || {};
     if (!input || !button) return null;
-    var mode = canServer ? 'server' : canSpeech ? 'speech' : '';
-    if (!mode) {
-      button.hidden = true;
-      return { supported: false, mode: '', stop: function () {}, toggle: function () {} };
-    }
-    injectStyle();
-    button.innerHTML = MIC_SVG;
-    button.hidden = false;
-    button.type = 'button';
-    button.classList.add('vl-mic');
+    var mode = '';
     var active = false, busy = false, stopped = false;
     var baseBefore = '', baseAfter = '', committed = '', sessionFinal = '', sessionInterim = '';
     var sr = null, rec = null, stream = null, chunks = [], timer = 0;
@@ -105,7 +102,7 @@
         if (code === 'not-allowed' || code === 'service-not-allowed') sayErr('没有麦克风权限，或者浏览器不让用语音识别。');
         else if (code === 'no-speech') sayErr('没听到声音，再点麦克风说一次。');
         else if (code === 'audio-capture') sayErr('找不到麦克风。');
-        else if (code === 'network') sayErr('浏览器的语音识别连不上服务；可以在 settings.json 里配置 stt 改用别的转写接口。');
+        else if (code === 'network') sayErr('浏览器的语音识别连不上服务；可以在右上角「设置」里配语音转写接口。');
         else sayErr('语音识别出错了，再试一次。');
       };
       r.onend = function () {
@@ -223,10 +220,27 @@
       else stopServer();
     }
     function toggle() {
-      if (busy || button.disabled) return;
+      if (!mode || busy || button.disabled) return;
       if (active) { stop(); return; }
       if (mode === 'speech') startSpeech();
       else startServer();
+    }
+    // 按现在能用哪种方式，把按钮显示或藏起来；正在听/录的时候换了方式，先停下
+    function apply() {
+      var next = canServer ? 'server' : canSpeech ? 'speech' : '';
+      if (next === mode) {
+        if (!next) { button.hidden = true; return; }
+        if (button.firstChild) return;
+      }
+      if (active) { if (mode === 'speech') stopSpeech(); else stopServer(); }
+      mode = next;
+      if (!mode) { button.hidden = true; return; }
+      injectStyle();
+      button.innerHTML = MIC_SVG;
+      button.hidden = false;
+      button.type = 'button';
+      button.classList.add('vl-mic');
+      ui();
     }
     button.addEventListener('click', function (e) { e.preventDefault(); toggle(); });
     // 按回车发出去、或表单提交时，顺手把正在听/正在录的停下
@@ -235,9 +249,26 @@
     }, true);
     var form = input.closest('form');
     if (form) form.addEventListener('submit', function () { if (active) stop(); }, true);
-    ui();
-    return { supported: true, mode: mode, stop: stop, toggle: toggle };
+    apply();
+    instances.push(apply);
+    return {
+      get supported() { return !!mode; },
+      get mode() { return mode; },
+      stop: stop,
+      toggle: toggle,
+    };
   }
 
-  window.VLVoice = { attach: attach, available: canServer || canSpeech, mode: canServer ? 'server' : canSpeech ? 'speech' : '' };
+  function configure(next) {
+    cfg = Object.assign({}, cfg, next || {});
+    compute();
+    for (var i = 0; i < instances.length; i++) instances[i]();
+  }
+
+  window.VLVoice = {
+    attach: attach,
+    configure: configure,
+    get available() { return canServer || canSpeech; },
+    get mode() { return canServer ? 'server' : canSpeech ? 'speech' : ''; },
+  };
 })();
