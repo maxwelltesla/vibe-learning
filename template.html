@@ -566,6 +566,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         <div class="ask-row">
           <label class="sr" for="ask-input">你的问题</label>
           <textarea id="ask-input" rows="1" placeholder="想到什么就问"></textarea>
+          <button type="button" class="vl-mic" id="btn-mic" title="语音输入" aria-label="语音输入" hidden></button>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>
           <button type="submit" class="send" id="btn-send" title="问（Enter）" aria-label="问"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
@@ -586,6 +587,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <script src="/_vendor/katex/katex.min.js"></script>
 <script type="application/json" id="topic-data">__TOPIC_JSON__</script>
 <script type="application/json" id="spec-data">__SPEC_JSON__</script>
+<script>window.__VL_VOICE__ = __VOICE_CONFIG__;</script>
+<script>
+__VOICE_JS__
+</script>
 <script>
 (() => {
   'use strict';
@@ -609,13 +614,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const KINDS = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
   const REL = { contains: '包含', partOf: '属于', isa: '是一种', kind: '它的一种', needs: '依赖', usedBy: '被依赖', causes: '导致', because: '起因', contrast: '对比', extends: '延伸', example: '例子' };
   const ERR = {
-    no_cli: '这台电脑上找不到 claude 命令。装好 Claude Code 后，重新打开学习页。',
+    no_cli: '这台电脑上找不到 claude 命令。装好 Claude Code 后重新打开学习页；或者看 README 把 AI 换成 DeepSeek 等接口。',
     service_down: '连不上本机服务，它可能关了。点一下 Vibe Learning 图标，或者在 Claude Code 里打 /vibe-learning，再回来问。',
-    rate_limited: 'Claude 现在太忙，或者你的用量到上限了。过一会儿再试。',
-    session_expired: 'Claude Code 没有登录。在终端运行 claude 登录一次，再回来问。',
+    rate_limited: 'AI 现在太忙，或者用量到上限了。过一会儿再试。',
+    session_expired: 'AI 的登录或密钥不对。用 Claude Code 的在终端运行 claude 登录一次；用 DeepSeek 等接口的检查 settings.json 里的 apiKey。',
     prompt_too_large: '这次带的材料太长了。换个更具体的问题试试。',
-    network: '连不上 Claude。先看看终端里的 Claude Code 能不能用；上网要开代理的话，打开代理再问一次。',
+    network: '连不上 AI 服务。检查网络或代理（用 Claude Code 的话看看终端里能不能用），再问一次。',
     upstream_error: '连接中断了。再问一次试试。',
+    config: 'AI 配置有问题。打开数据目录里的 settings.json 看一下（见 README 的「换个 AI」）。',
   };
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1076,7 +1082,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   // ---------- 问 ----------
   function ready() {
     if (S.sample === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
-    if (!S.sample) { toast('现在用不了网页里的 Claude。在终端里对 Claude Code 说「打开学习页」，从它打开的页面来问。'); return false; }
+    if (!S.sample) { toast('现在用不了页面里的 AI。点一下 Vibe Learning 图标打开首页，或者在 Claude Code 里说「打开学习页」，从打开的页面来问。'); return false; }
     if (S.pending) { toast('上一个问题还在回答，等它答完。'); return false; }
     return true;
   }
@@ -1121,7 +1127,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         else if (!$('ask-input').value) { $('ask-input').value = question; autosize(); }
         renderStream();
       }
-      if (code !== 'cancelled') toast(ERR[code] || ERR.upstream_error);
+      if (code !== 'cancelled') toast(code === 'config' && e && e.message ? e.message : (ERR[code] || ERR.upstream_error));
     } finally {
       clearInterval(tick);
       if (S.pending === p) S.pending = null;
@@ -1719,9 +1725,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
+    if (voice) $('btn-mic').disabled = off;
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     $('ask-status').textContent = S.sample === undefined ? '正在连接本机服务…'
-      : off ? '没连上本机服务，只能看，不能问。在终端里对 Claude Code 说「打开学习页」。'
+      : off ? '没连上本机服务，只能看，不能问。点一下 Vibe Learning 图标，或者在 Claude Code 里说「打开学习页」。'
       : busy ? '回答中 · ' + statusText()
       : '';
     $('ask-status').hidden = !$('ask-status').textContent;
@@ -1826,7 +1833,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 Claude</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 AI</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -2165,6 +2172,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   });
   $('ask-input').addEventListener('input', autosize);
   $('btn-stop').addEventListener('click', () => { if (S.pending) S.pending.ctl.abort(); });
+  // 语音输入：浏览器支持语音识别，或者 settings.json 配了转写接口时才出现麦克风按钮
+  const voice = window.VLVoice ? window.VLVoice.attach($('ask-input'), $('btn-mic'), { onError: toast }) : null;
   $('btn-map').addEventListener('click', openMap);
   // 返回：开着地图就先关上地图；不然退回上一步
   $('btn-back').addEventListener('click', goBack);

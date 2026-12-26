@@ -74,19 +74,40 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 ## 页面里的 AI
 
-页面把问题发给服务，服务调本机的 `claude -p`，用学习者自己 Claude Code 的登录和额度。不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
+页面把问题发给服务，服务默认调本机的 `claude -p`，用学习者自己 Claude Code 的登录和额度。不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
 
 - **能做的**：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
 - **不能做的**：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。
 - **为什么默认只读项目文件夹**：它会上网读网页，网页里可能藏着骗 AI 的指令。只读得到项目文件夹，就算被骗也拿不到别的文件。想让它讲自己电脑上的代码、软件，在数据目录的 `settings.json` 里写 `{"readAnywhere": true}`，整台电脑都读得到。
 
+**换个 AI（DeepSeek 等）**：`settings.json` 的 `provider` 写 `deepseek` 或 `openai` 时，服务不再调 Claude Code，改由 `providers.mjs` 直接请求 OpenAI 兼容的 `/chat/completions`，并在本机跑一个小工具循环（Read、Grep、Glob、WebSearch、WebFetch、Write、Edit），权限和 Claude Code 那一路一样：只读项目文件夹和 `sources` 里的路径（`readAnywhere: true` 时放开读），只能写项目的 `files/`，不能运行命令。原因：
+
+- 不装 Claude Code、没有 Claude 订阅的人也能用；DeepSeek 等接口按量付费，便宜，国内直连不用代理。
+- 默认仍是 `claude` + `opus`：实测 Opus 照着 `answer-spec.md` 画图最稳，已经装了 Claude Code 的人不受影响。
+- 不把「工具循环」做成通用 agent 框架：只有回答格式需要的那几个工具，代码集中在一个文件里，权限检查写死。不同接口只在「模型名、地址、Key」上有差别，所以统一成 OpenAI 兼容的一种协议；本机地址（Ollama 等）不要求 Key。
+- 上网查（`WebSearch`）直接抓 DuckDuckGo / Bing 的网页结果，没有要 Key 的官方搜索接口，有时会被挡，能抓到几条算几条；`WebFetch` 只取正文文字、截断到一定长度，不把整个网页塞给模型。
+- `settings.json` 每次请求现读，改完下一次提问就生效，不用重启服务；环境变量盖过文件，方便临时切换。API Key 明文放在本机数据目录，不进仓库；服务只监听 `127.0.0.1`，接口调用也都是从本机发出去的。
+- 工具调用和回答格式出错时返回中文说明给模型，让它自己改；接口报错按 401/403、429、上下文超长、网络失败翻成页面已有的错误码；配置不对（不认识的服务、缺 Key、缺模型名、地址不对）返回 `config` 错误，页面直接显示怎么改。
+- DeepSeek 等模型照着 `answer-spec.md` 画图的水平参差不齐，可能需要换模型试；这属于模型能力，不改回答格式去迁就它们。
+
 回答是流式显示的：文字边写边出，图随着内容到达一步步画出来（模板里的 `repair` 把还没写完的 JSON 补全了先画）。它查资料时，页面上显示「在读 xxx」「在网上搜 xxx」。
 
 它没有记忆。每次提问，页面把这些一起发过去：学习者是谁、项目、资料在哪、底稿、回答格式、这一页是怎么一路长出来的、这一页最近 5 个问答、是不是在备注卡片里问的，和问题本身。
 
-只有一档：Opus，思考力度 high。实测：xhigh 一个问题要三四分钟；high 一般 25 到 40 秒答完，要上网查资料时一分多钟；medium 只快几秒，却常把 JSON 写坏（第一段写成普通文字，或者 SVG 里的引号没转义），页面就丢字、丢图；low 也写坏。
+默认只有一档：Opus，思考力度 high。实测：xhigh 一个问题要三四分钟；high 一般 25 到 40 秒答完，要上网查资料时一分多钟；medium 只快几秒，却常把 JSON 写坏（第一段写成普通文字，或者 SVG 里的引号没转义），页面就丢字、丢图；low 也写坏。所以在 `settings.json` 里留了 `model` 和 `effort` 让人自己试，默认不动。
 
 页面用的开源库（marked、DOMPurify、KaTeX）放在 `vendor/`，从本机服务取，不从 CDN 取：网络连不上 CDN 时页面照样能用。
+
+## 语音输入
+
+首页和学习页的输入框旁边各有一个麦克风按钮。它不改变「打字提问」这条路：语音只是往输入框的光标处填字，填完还能用键盘改，再照常发送。
+
+- **两种转写，按配置选**：`settings.json` 里配了 `stt`（OpenAI 兼容的 `/audio/transcriptions`）时，浏览器用 `MediaRecorder` 录音，POST 到本机服务的 `/api/transcribe`，由服务转给 `stt.baseUrl`；没配时退回浏览器自带的 `SpeechRecognition` / `webkitSpeechRecognition`（中文、连续识别、边说边出字）。
+- **为什么默认用浏览器识别**：不用额外申请 Key、不用装东西，Chrome / Edge 打开就能用；质量不够时再配 `stt`（比如 whisper 或本机转写服务），一个字段就能升级。Firefox 没有 `SpeechRecognition`，没配 `stt` 时按钮直接不显示，而不是点了报错。
+- **为什么用服务端中转录音**：页面不能直接跨域把录音发给 OpenAI，而且 Key 不该出现在页面里；中转时 API Key 留在本机服务，页面只把音频交给自己这台机器，录音只在内存里过一遍，不落盘。限制 25 MB、录音 120 秒，对应 `readRaw` 和前端定时器。
+- **为什么按钮先藏起来**：只有 http/https 页面、且浏览器能用麦克风或配了 `stt` 时才显示。`check.mjs` 用 `file://` 打开学习页做回归，那里浏览器不给语音权限，按钮应该保持隐藏，不挤占输入框；它也会检查「隐藏 + 在输入框那一行」。
+- **前端逻辑共用一份**：`voice.js` 由 `serve.mjs`、`render.mjs` 内嵌进 `home.html` 和 `template.html`；两个页面的按钮只差 id，行为、样式、错误提示一份代码。录音时按回车或提交表单会先停下语音，免得字还没转写完就发出去了。
+- **隐私和边界**：没配 `stt` 时，声音交给浏览器各自的语音服务（Chrome/Edge 可能走厂商的在线识别），这是浏览器自身的行为；要完全本机转写可配本机的 `stt.baseUrl`。服务端 `/api/transcribe` 也检查 Host / Origin / Content-Type，只让自己页面发的音频通过。
 
 ## 课程（公开版不带工具）
 

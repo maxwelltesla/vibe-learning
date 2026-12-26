@@ -4,7 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
 #
 # 做的事：
-#   1. 确认这台 Windows 上装了 Claude Code
+#   1. 确认 AI 能用：默认用 Claude Code，要装好并登录；在 settings.json（或环境变量 VIBE_LEARNING_PROVIDER）
+#      里把 provider 换成 deepseek / openai 的，就不用 Claude Code，改成填 API Key
 #   2. 把程序放到 %USERPROFILE%\.claude\skills\vibe-learning\（它同时是一个 Claude Code skill，打 /vibe-learning 就能用）
 #   3. 找一个 18 版以上的 Node；没有就下载官方的一份，只放在 %USERPROFILE%\.vibe-learning\_node\，不动系统
 #   4. 运行 setup.mjs：做启动器、桌面和开始菜单放快捷方式、打开首页
@@ -30,8 +31,24 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
   Fail 'install.ps1 只支持 Windows。Mac 上请用 install.sh。'
 }
 
-# ---------- 1. Claude Code ----------
-Step '检查 Claude Code'
+# ---------- 1. AI ----------
+# 默认用 Claude Code；数据目录的 settings.json 里 provider 是 deepseek / openai 的，不需要 Claude Code
+Step '检查 AI'
+$Provider = if ($env:VIBE_LEARNING_PROVIDER) { $env:VIBE_LEARNING_PROVIDER } else { '' }
+if (-not $Provider) {
+  $settingsFile = Join-Path $Data 'settings.json'
+  if (Test-Path $settingsFile) {
+    try {
+      $s = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($s -and $s.provider) { $Provider = [string]$s.provider }
+    } catch { }
+  }
+}
+if (-not $Provider) { $Provider = 'claude' }
+$Provider = $Provider.Trim().ToLower()
+if ($Provider -ne 'claude') {
+  Write-Host "  用 $Provider 接口（不检查 Claude Code）。记得在 $Data\settings.json 里填好 apiKey。"
+} else {
 $Claude = ''
 $gc = Get-Command claude -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($gc) { $Claude = $gc.Source }
@@ -44,12 +61,13 @@ $claudeCands = @(
 )
 if (-not $Claude) { $Claude = $claudeCands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1 }
 if (-not $Claude) {
-  Fail '这台电脑上找不到 Claude Code。先装好它并登录（https://claude.com/claude-code），再运行一次。'
+  Fail '这台电脑上找不到 Claude Code。先装好它并登录（https://claude.com/claude-code），再运行一次；或者按 README 在 settings.json 里改用 DeepSeek 等接口。'
 }
 # 启动器里记下现在的 PATH，确保里面能找到 claude
 $ClaudeDir = Split-Path $Claude -Parent
 if ($ClaudeDir -and (($env:PATH -split ';') -notcontains $ClaudeDir)) { $env:PATH = "$ClaudeDir;$env:PATH" }
 Write-Host "  找到了：$Claude"
+}
 
 # ---------- 2. 程序 ----------
 Step '下载 Vibe Learning'

@@ -5,7 +5,7 @@
 | 文件 | 谁写 | 内容 |
 |---|---|---|
 | `profile.json` | 学习者（可选） | `{"learner": "学习者是谁、喜欢怎么学"}`，新开的项目都带上这段；没有就用默认的 |
-| `settings.json` | 学习者（可选） | `{"readAnywhere": true}`：页面上的 AI 能读这台电脑上所有的文件。不写的话，只读得到项目自己的文件夹和 `sources` 里写的路径 |
+| `settings.json` | 学习者（可选） | 页面上的 AI 用哪个服务、能读什么。见下面「settings.json」 |
 | `server.log` | 服务 | 日志 |
 | `<slug>/topic.json` | 首页开项目时服务写，后台开题再补全 | 项目名、学习者、资料在哪、底稿、起步问题 |
 | `<slug>/data/qa/<id>.json` | 页面写 | 一次问答 |
@@ -18,6 +18,30 @@
 学习页不再生成 `index.html`：服务每次打开都用 `template.html` 现场生成。以前留下的 `index.html`、`meta.json` 没用了，留着不影响。
 
 学习者的问答和资料，不改不删，除非学习者要求。改数据前先看清每个文件是谁写的，学习者可能刚在页面上问过。
+
+## settings.json
+
+数据目录下的 `settings.json`，学习者自己写，服务每次用的时候现读（改完不用重启，下一次提问或刷一下页面就生效）。都是可选的：
+
+```jsonc
+{
+  "provider": "claude",             // claude（默认，走 Claude Code）、deepseek 或 openai（任何 OpenAI 兼容接口）
+  "model": "deepseek-chat",         // 模型名；claude 默认 opus，deepseek 默认 deepseek-chat，openai 必填
+  "apiKey": "sk-...",               // 接口密钥；本机地址（127.0.0.1 / localhost）可以不填
+  "baseUrl": "https://api.deepseek.com",  // 接口地址；DeepSeek 默认 https://api.deepseek.com，openai 默认 https://api.openai.com/v1
+  "effort": "high",                 // 只对 Claude Code 有用：low / medium / high
+  "maxTokens": 8192,                // 一次回答最多写多少字
+  "readAnywhere": false,            // true 时页面上的 AI 能读这台电脑上所有文件；不写只读项目文件夹和 sources 里的路径
+  "stt": {                          // 语音转写（OpenAI 兼容 /audio/transcriptions）；不写就用浏览器自带的语音识别
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": "sk-...",
+    "model": "whisper-1",
+    "language": "zh"
+  }
+}
+```
+
+环境变量会盖过文件里的同名项（要重启服务）：`VIBE_LEARNING_PROVIDER`、`VIBE_LEARNING_MODEL`、`VIBE_LEARNING_BASE_URL`、`VIBE_LEARNING_API_KEY`、`VIBE_LEARNING_EFFORT`、`VIBE_LEARNING_MAX_TOKENS`、`DEEPSEEK_API_KEY`、`OPENAI_API_KEY`、`VIBE_LEARNING_STT_BASE_URL`、`VIBE_LEARNING_STT_MODEL`、`VIBE_LEARNING_STT_API_KEY`、`VIBE_LEARNING_STT_LANGUAGE`。详细说明见 `providers.mjs`。
 
 ## topic.json
 

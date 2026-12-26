@@ -115,6 +115,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
   <form class="ask-row" id="new">
     <label for="q" hidden>想学什么</label>
     <textarea id="q" rows="1" placeholder="想学什么？" autofocus></textarea>
+    <button type="button" class="vl-mic" id="mic" title="语音输入" aria-label="语音输入" hidden></button>
     <button type="submit" class="send" id="go" title="开始（Enter）" aria-label="开始"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </form>
   <div class="starters" id="starters" hidden></div>
@@ -124,6 +125,10 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
 </main>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="home-data">__HOME_JSON__</script>
+<script>window.__VL_VOICE__ = __VOICE_CONFIG__;</script>
+<script>
+__VOICE_JS__
+</script>
 <script>
 (() => {
   'use strict';
@@ -286,6 +291,8 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     start();
   });
   const say = (msg) => { $('status').textContent = msg; $('status').hidden = !msg; };
+  // 语音输入：浏览器支持语音识别，或者 settings.json 配了转写接口时才出现麦克风按钮
+  const voice = window.VLVoice ? window.VLVoice.attach(q, $('mic'), { onError: say }) : null;
 
   // 写了一句话：开一个新项目，跳进去，让它回答这句话
   let busy = false;
@@ -294,6 +301,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     if (!text || busy) return;
     busy = true;
     $('go').disabled = true;
+    if (voice) $('mic').disabled = true;
     say('');
     try {
       const r = await fetch('/api/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text }) });
@@ -304,6 +312,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       say(location.protocol === 'file:' ? '没连上本机服务。' : '没开成，再试一次。');
       busy = false;
       $('go').disabled = false;
+      if (voice) $('mic').disabled = false;
     }
   }
 

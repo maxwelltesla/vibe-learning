@@ -14,22 +14,26 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 export const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 export const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// 学习页：模板 + 这个项目的 topic.json + 回答格式
-export function renderTopic(dir) {
+// 学习页：模板 + 这个项目的 topic.json + 回答格式 + 输入框的语音输入
+// opts.voice：{ server: true } 表示 settings.json 里配了语音转写接口，页面录音后发给本机服务转写
+export function renderTopic(dir, opts = {}) {
   const topic = readJson(path.join(dir, 'topic.json'));
   if (!topic) return null;
   const spec = fs.readFileSync(path.join(HERE, 'answer-spec.md'), 'utf8');
   const template = fs.readFileSync(path.join(HERE, 'template.html'), 'utf8');
+  const voice = { server: !!(opts && opts.voice && opts.voice.server), lang: 'zh-CN' };
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + template
     .replace('__TITLE__', () => escapeHtml(topic.title || 'Vibe Learning'))
     .replace('__TOPIC_JSON__', () => embed(topic))
-    .replace('__SPEC_JSON__', () => embed(spec)) + '\n</html>\n';
+    .replace('__SPEC_JSON__', () => embed(spec))
+    .replace('__VOICE_CONFIG__', () => embed(voice))
+    .replace('__VOICE_JS__', () => fs.readFileSync(path.join(HERE, 'voice.js'), 'utf8')) + '\n</html>\n';
 }
 
-// 页面代码最后改动的时间：模板或回答格式改了，开着的页面就刷新
+// 页面代码最后改动的时间：模板、回答格式、首页或输入框的语音输入改了，开着的页面就刷新
 export function codeRev() {
   const m = (f) => { try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; } };
-  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'));
+  return Math.max(m('template.html'), m('answer-spec.md'), m('home.html'), m('voice.js'));
 }
 
 // 首页用：每个学习项目的标题、问了几个问题、最后问的是什么、什么时候

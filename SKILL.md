@@ -1,6 +1,6 @@
 ---
 name: vibe-learning
-description: 打开 Vibe Learning：一个在本机网页里学东西的小程序，问一句，AI 边讲边画一张图讲给你听。用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「我想学 X」「用 Vibe Learning 学 X」「Vibe Learning 怎么用」「更新 Vibe Learning」「让 Vibe Learning 能读我电脑上的文件」「Vibe Learning 打不开 / 报错」「卸载 Vibe Learning」时使用。
+description: 打开 Vibe Learning：一个在本机网页里学东西的小程序，问一句，AI 边讲边画一张图讲给你听。用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「我想学 X」「用 Vibe Learning 学 X」「Vibe Learning 怎么用」「更新 Vibe Learning」「让 Vibe Learning 能读我电脑上的文件」「换成 DeepSeek / 用别的 AI」「语音输入」「Vibe Learning 打不开 / 报错」「卸载 Vibe Learning」时使用。
 ---
 
 # Vibe Learning
@@ -40,9 +40,10 @@ node "$VL/win/learn.mjs" "<他的原话>"
 ## 怎么用（讲给他听）
 
 - 在首页写一句想学的东西，按回车。AI 一边讲一边画图；有先后的事，图会分几页，点「下一步」往下翻。
-- 哪一段没看懂，用鼠标选中它，点「问 Claude」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
+- 输入框旁边有麦克风按钮，点一下开始说、再点一下停，说出来的字会写进输入框。不想说就打字。
+- 哪一段没看懂，用鼠标选中它，点「问 AI」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
 - 想看看自己懂没懂：鼠标移到回答上，点右上角的复述图标，用自己的话讲一遍，AI 会把他讲的画出来、帮他改对。改好的图能收进首页的「思维模型」。
-- 用的是他自己 Claude Code 的额度，每个回答用 Opus，比平时聊天花得多。学习记录只存在这台电脑的 `%USERPROFILE%\.vibe-learning\` 里。
+- 默认用的是他自己 Claude Code 的额度，每个回答用 Opus，比平时聊天花得多；换成 DeepSeek 等接口后按那个接口的价格扣。学习记录只存在这台电脑的 `%USERPROFILE%\.vibe-learning\` 里。
 
 ## 更新
 
@@ -56,13 +57,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$VL/install.ps1"
 
 页面上的 AI 默认只读得到每个学习项目自己的文件夹。他想让它讲自己电脑上的代码、软件、设置时，先用一句话说清：打开以后它能读这台电脑上的所有文件；它也会上网查资料，网页里万一藏着骗 AI 的话，可能被骗去读私人文件。他同意了，在 `%USERPROFILE%\.vibe-learning\settings.json` 里写 `{"readAnywhere": true}`（文件已经有别的内容就只加这一项），下一次提问起生效。想关掉，删掉这一项。
 
+## 换个 AI（比如 DeepSeek）
+
+默认用 Claude Code。想换成 DeepSeek 或别的 OpenAI 兼容接口，让他在 `%USERPROFILE%\.vibe-learning\settings.json` 里写（没有这个文件就新建）：
+
+```json
+{ "provider": "deepseek", "apiKey": "sk-他的Key", "model": "deepseek-chat" }
+```
+
+别的兼容接口写 `"provider": "openai"`，再加上 `"baseUrl"` 和 `"model"`。保存后下一次提问就生效，不用重启。API Key 让他自己去服务商那里申请，别让他把 Key 发在聊天里；Key 明文存在这个文件里，别外传。详细字段见 `README.md` 的「换个 AI」。用 DeepSeek 等接口时不用装 Claude Code。
+
+## 语音输入
+
+首页和学习页的输入框旁边有麦克风按钮，点一下说、再点一下停，字接在光标处。默认用浏览器自带的语音识别；浏览器不支持时按钮不显示。想换成更准的转写服务，在 `settings.json` 里加 `"stt": {"baseUrl": "...", "apiKey": "...", "model": "whisper-1", "language": "zh"}`（OpenAI 兼容的 `/audio/transcriptions` 接口），刷新页面生效。
+
 ## 出问题
 
 - **点图标没反应、首页打不开**：运行 `node "$VL/serve.mjs"` 看它说什么；日志在 `%USERPROFILE%\.vibe-learning\server.log`。端口被占了，告诉他是哪个程序占的（可以用环境变量 `VIBE_LEARNING_PORT` 换一个端口）。
-- **页面上说「找不到 claude 命令」**：Claude Code 换了位置或者重装过。运行 `node "$VL/setup.mjs"` 重新找一遍、重做图标；还不行，把 `claude.exe` 或 `claude.cmd` 的完整路径设到环境变量 `VIBE_LEARNING_CLAUDE` 里再打开。
-- **页面上说「没有登录」**：让他在终端运行 `claude`，照提示登录。
-- **页面上说「连不上 Claude」**：先看终端里的 Claude Code 能不能用。他上网要开代理的话，先打开代理（系统代理，或者 `HTTPS_PROXY` 环境变量）；改过代理要重启服务：先 `node "$VL/serve.mjs" stop`，再 `node "$VL/serve.mjs"`。
-- **用量到上限**：等额度恢复再问。
+- **页面提示要改 `settings.json`（没填 API Key、没填 model、不认识的 AI 服务、地址不对）**：照提示改 `%USERPROFILE%\.vibe-learning\settings.json`，保存后再问一次即可；改的是环境变量的话要重启服务（先 `node "$VL/serve.mjs" stop`，再 `node "$VL/serve.mjs"`）。
+- **页面上说「找不到 claude 命令」**：Claude Code 换了位置或者重装过。运行 `node "$VL/setup.mjs"` 重新找一遍、重做图标；还不行，把 `claude.exe` 或 `claude.cmd` 的完整路径设到环境变量 `VIBE_LEARNING_CLAUDE` 里再打开。不想装 Claude Code 的话可以改用 DeepSeek（见上面「换个 AI」）。
+- **页面上说「没有登录」**：让他在终端运行 `claude`，照提示登录；或者改用 DeepSeek。
+- **页面上说「连不上 Claude」或「连不上 AI 服务」**：先看网络通不通。他上网要开代理的话，先打开代理（系统代理，或者 `HTTPS_PROXY` 环境变量）；改过代理要重启服务：先 `node "$VL/serve.mjs" stop`，再 `node "$VL/serve.mjs"`。
+- **API Key 不对（401 / 403）或太慢、太忙、用量到上限（429）**：检查 `settings.json` 里的 `apiKey` 有没有抄错；用量到上限就等额度恢复或充值再问。
+- **麦克风按钮没出现 / 语音用不了**：看浏览器有没有给这个页面麦克风权限、是不是用 `http://127.0.0.1:4178` 打开的；浏览器自带识别连不上网时，配一个 `stt` 接口。
 
 ## 卸载
 
